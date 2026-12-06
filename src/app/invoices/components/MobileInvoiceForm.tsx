@@ -58,6 +58,9 @@ interface MobileInvoiceFormProps {
   invoiceId?: string;
 }
 
+// Hard cap on line items per invoice unless the user enables "Unlimited items".
+const MOBILE_MAX_ITEMS = 25;
+
 const palette = {
   primary: '#2563EB',
   primaryLight: '#DBEAFE',
@@ -254,6 +257,12 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
   const qtyInputRef = React.useRef<HTMLInputElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
 
+  // Tracks which invoice has already been loaded into state. The loader effect
+  // depends on products.length / parties.length so it can wait for the data
+  // hooks — without this guard it re-runs whenever a product or party is
+  // created while editing, wiping every line item the user just added.
+  const loadedInvoiceIdRef = React.useRef<string | null>(null);
+
   // State to hide party search section after selection
   const [partySelected, setPartySelected] = useState(false);
 
@@ -277,6 +286,9 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
   // Load existing invoice data when editing
   useEffect(() => {
     if (!invoiceId || !parties.length || !products.length) return;
+    // Never reload an invoice that is already in state — doing so would
+    // overwrite the user's in-progress edits (added / removed line items).
+    if (loadedInvoiceIdRef.current === invoiceId) return;
     
     const loadInvoiceData = async () => {
       try {
@@ -329,6 +341,9 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
         }
         
         setDataLoaded(true);
+        // Mark as loaded only after the items are in state so a failed load
+        // can still be retried.
+        loadedInvoiceIdRef.current = invoiceId;
       } catch (err) {
         console.error('Error loading invoice:', err);
         setError(getFirestoreErrorMessage(err));
@@ -412,7 +427,10 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
   }, [selectedPartyId, calculateItemDiscounts]);
 
   const triggerQtyPrompt = useCallback((productId: string) => {
-    if (!unlimitedItems && lineItems.length >= 25) { setWarningMessage('Max 25 items per invoice'); return; }
+    if (!unlimitedItems && lineItems.length >= MOBILE_MAX_ITEMS) {
+      setWarningMessage(`Max ${MOBILE_MAX_ITEMS} items per invoice — tick “Unlimited items” to add more`);
+      return;
+    }
     const product = products.find(p => p.id === productId);
     if (!product) return;
     const existingIndex = lineItems.findIndex(item => item.productId === productId);
@@ -445,7 +463,10 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
     setTimeout(() => {
       if (qtyInputRef.current) { qtyInputRef.current.focus(); qtyInputRef.current.select(); }
     }, 100);
-  }, [lineItems, products, selectedParty, calculateItemDiscounts]);
+    // `unlimitedItems` must be a dependency here: without it this memoized
+    // callback keeps the value from the first render (false), so ticking the
+    // "Unlimited" box still blocked adding the 26th product on mobile.
+  }, [lineItems, products, selectedParty, calculateItemDiscounts, unlimitedItems]);
 
   const handleAddProduct = () => { if (!selectedProductId) return; triggerQtyPrompt(selectedProductId); };
 
@@ -762,7 +783,19 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
           <Box sx={sectionLabelSx}>
             <CartIcon sx={{ fontSize: 16, color: palette.accent }} />
             <Typography sx={sectionTitleSx}>Add Products</Typography>
-            {lineItems.length > 0 && <Chip label={`${lineItems.length} item${lineItems.length > 1 ? 's' : ''}`} size="small" sx={{ ...styles.chip(palette.primaryLight, palette.primary), height: 20, fontSize: '0.65rem' }} />}
+            {lineItems.length > 0 && (
+              <Chip
+                label={unlimitedItems ? `${lineItems.length} items` : `${lineItems.length}/${MOBILE_MAX_ITEMS}`}
+                size="small"
+                sx={{
+                  ...styles.chip(
+                    !unlimitedItems && lineItems.length >= MOBILE_MAX_ITEMS ? palette.dangerLight : palette.primaryLight,
+                    !unlimitedItems && lineItems.length >= MOBILE_MAX_ITEMS ? palette.danger : palette.primary
+                  ),
+                  height: 20, fontSize: '0.65rem',
+                }}
+              />
+            )}
             <FormControlLabel
               control={
                 <Checkbox
@@ -773,13 +806,21 @@ export default function MobileInvoiceForm({ onSuccess, invoiceId }: MobileInvoic
                 />
               }
               label={
-                <Typography variant="caption" fontWeight={700} sx={{ fontSize: '0.7rem', color: palette.textSecondary }}>
-                  Unlimited
+                <Typography variant="caption" fontWeight={700} sx={{ fontSize: '0.7rem', color: unlimitedItems ? palette.success : palette.textSecondary }}>
+                  Unlimited items
                 </Typography>
               }
               sx={{ ml: 0, mr: 0, '& .MuiFormControlLabel-label': { fontSize: '0.7rem' } }}
             />
           </Box>
+          {/* Limit hint — only when the hard limit is active and reached */}
+          {!unlimitedItems && lineItems.length >= MOBILE_MAX_ITEMS && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.75, px: 0.25 }}>
+              <Typography variant="caption" fontWeight={700} sx={{ fontSize: '0.7rem', color: palette.danger }}>
+                {MOBILE_MAX_ITEMS} item limit reached — tick “Unlimited items” to add more.
+              </Typography>
+            </Box>
+          )}
           {/* Product search input */}
           <TextField
             fullWidth

@@ -198,6 +198,13 @@ function a11yProps(index: number) {
   
   // Ref for the QuickProductSearch input to programmatically focus it
   const quickSearchInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Tracks which invoice id has already been loaded into the form state.
+  // The loader below depends on products.length / parties.length so it can wait
+  // for the data hooks to resolve — without this guard it re-runs whenever a
+  // product or party is created from inside the invoice form, overwriting
+  // (wiping) every line item the user added while editing.
+  const loadedInvoiceIdRef = React.useRef<string | null>(null);
   
   // Party dialog
   const [openPartyDialog, setOpenPartyDialog] = useState(false);
@@ -304,6 +311,9 @@ function a11yProps(index: number) {
     const fetchInvoiceData = async () => {
       if (!invoiceId) return;
       if (!parties.length || !products.length) return;
+      // Already loaded this invoice into state — never reload, otherwise the
+      // user's in-progress edits are replaced by the saved invoice data.
+      if (loadedInvoiceIdRef.current === invoiceId) return;
       
       try {
         setLoading(true);
@@ -332,6 +342,13 @@ function a11yProps(index: number) {
           setLineItems(invoiceData.items.map((item) => {
             const product = products.find(p => p.id === item.productId);
             
+            // Category name is needed both for the discount lookup and for the
+            // DP(+) fallback below, so resolve it once outside the branches.
+            const categoryName = product?.category || '';
+            const { discount: catDiscount, dp: catDp } = party
+              ? getCategoryDiscountDetails(party, categoryName)
+              : { discount: 0, dp: 0 };
+            
             // Determine the appropriate discount based on saved values
             let discount = 0;
             let discountType: 'none' | 'category' | 'product' = 'none';
@@ -342,10 +359,6 @@ function a11yProps(index: number) {
             } else if (party) {
               // Check for product-specific discount first
               const productDiscount = party.productDiscounts?.[item.productId] || 0;
-              
-              // Use category name to look up discount and dp
-              const categoryName = product?.category || '';
-              const { discount: catDiscount, dp: catDp } = party ? getCategoryDiscountDetails(party, categoryName) : { discount: 0, dp: 0 };
 
               if (productDiscount > 0) {
                 discount = productDiscount;
@@ -368,10 +381,14 @@ function a11yProps(index: number) {
               discount,
               discountType,
               finalPrice: parseFloat(finalPrice.toFixed(2)),
-              margin: typeof item.margin === 'number' ? item.margin : (party ? getCategoryDiscountDetails(party, categoryName).dp : 0),
+              margin: typeof item.margin === 'number' ? item.margin : catDp,
               gstRate: item.gstRate || 0
             };
           }));
+
+          // Mark as loaded only after the items were mapped into state so a
+          // failed/retried load can still run again.
+          loadedInvoiceIdRef.current = invoiceId;
         }, 3, (attempt, maxRetries) => {
           setError(`Connection error while loading invoice. Retrying... (Attempt ${attempt}/${maxRetries})`);
         });
@@ -833,7 +850,7 @@ function a11yProps(index: number) {
         finalPrice: finalPrice
       };
       
-      setLineItems([...lineItems, newItem]);
+      setLineItems(prev => [...prev, newItem]);
       
       setSelectedProductId('');
       
@@ -910,7 +927,17 @@ function a11yProps(index: number) {
     };
     
         
-    setLineItems([...lineItems, newItem]);
+    setLineItems(prev => {
+      const existingIndex = prev.findIndex(item => item.productId === product.id);
+      if (existingIndex >= 0) {
+        return prev.map((item, i) =>
+          i === existingIndex
+            ? calculateItemDiscounts({ ...item, quantity: item.quantity + 1 }, selectedParty)
+            : item
+        );
+      }
+      return [...prev, newItem];
+    });
     setSelectedProductId(''); // Reset the selected product ID to clear the selection field
     // Keep product search list visible after adding so users can quickly add more
     
@@ -959,22 +986,34 @@ function a11yProps(index: number) {
       margin
     };
     
-    setLineItems(prev => [...prev, newItem]);
+    setLineItems(prev => {
+      // Re-adding a product that is already on the invoice must increase that
+      // line's quantity instead of creating a silent duplicate row.
+      const existingIndex = prev.findIndex(item => item.productId === product.id);
+      if (existingIndex >= 0) {
+        return prev.map((item, i) =>
+          i === existingIndex
+            ? calculateItemDiscounts({ ...item, quantity: item.quantity + quantity }, selectedParty)
+            : item
+        );
+      }
+      return [...prev, newItem];
+    });
   };
 
   // Increment an in-cart item's quantity (from full-screen search)
   const handleIncrementInCart = (productId: string) => {
-    setLineItems(prev => prev.map(item =>
-      item.productId === productId
-        ? {
-            ...item,
-            quantity: item.quantity + 1,
-            finalPrice: parseFloat(
-              (item.price * (1 - item.discount / 100) * (item.quantity + 1)).toFixed(2)
-            )
-          }
-        : item
-    ));
+    setLineItems(prev => {
+      // Only bump the first matching line so existing duplicates are not both
+      // incremented, and re-run the full calculation so GST / DP(+) are kept.
+      const existingIndex = prev.findIndex(item => item.productId === productId);
+      if (existingIndex < 0) return prev;
+      return prev.map((item, i) =>
+        i === existingIndex
+          ? calculateItemDiscounts({ ...item, quantity: item.quantity + 1 }, selectedParty)
+          : item
+      );
+    });
   };
 
   // Remove an item from cart (from full-screen search)

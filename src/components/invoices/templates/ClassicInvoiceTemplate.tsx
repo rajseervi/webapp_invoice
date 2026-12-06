@@ -20,6 +20,8 @@ interface ClassicInvoiceTemplateProps {
   settings: any;
   previewMode: boolean;
   copyLabel?: string; // e.g., Original, Duplicate, Triplicate
+  hidePrice?: boolean; // Hide Rate, DP(+), Amount columns, Amount in words and the totals block
+  showDiscountColumn?: boolean; // Force show/hide the Disc. % column (undefined = auto-detect)
 }
 
 const formatDate = (dateInput: any): string => {
@@ -36,7 +38,14 @@ const formatDate = (dateInput: any): string => {
   return String(dateInput);
 };
 
-export default function ClassicInvoiceTemplate({ invoice, settings, previewMode, copyLabel }: ClassicInvoiceTemplateProps) {
+export default function ClassicInvoiceTemplate({
+  invoice,
+  settings,
+  previewMode,
+  copyLabel,
+  hidePrice = false,
+  showDiscountColumn
+}: ClassicInvoiceTemplateProps) {
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
 
   useEffect(() => {
@@ -506,6 +515,11 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
   // Check if any product has DP(+) margin
   const hasDp = invoice.items?.some(item => (item as any).margin && (item as any).margin > 0) ?? false;
 
+  // Visibility flags toggled from the print preview toolbar
+  const isPriceHidden = hidePrice === true;
+  const isDpVisible = hasDp && !isPriceHidden;
+  const isDiscountVisible = showDiscountColumn ?? hasDiscount;
+
   const calculateItemTotal = (item: any) =>
     (item.quantity || 0) * (item.price || 0) * (1 - (item.discount || 0) / 100) * (1 + ((item as any).margin || 0) / 100);
 
@@ -714,16 +728,18 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
       }}>
         {item.unitOfMeasurement || 'PCS'}
       </TableCell>
-      <TableCell className="number-cell" sx={{
-        border: 'none',
-        fontSize: '0.85rem',
-        py: 0.3,
-        px: 0.3,
-        borderRight: verticalBorder
-      }}>
-        {(item.price || 0).toFixed(2)}
-      </TableCell>
-      {hasDp && (
+      {!isPriceHidden && (
+        <TableCell className="number-cell" sx={{
+          border: 'none',
+          fontSize: '0.85rem',
+          py: 0.3,
+          px: 0.3,
+          borderRight: verticalBorder
+        }}>
+          {(item.price || 0).toFixed(2)}
+        </TableCell>
+      )}
+      {isDpVisible && (
         <TableCell className="center-cell" sx={{
           border: 'none',
           fontSize: '0.7rem',
@@ -734,7 +750,7 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
           {typeof (item as any).margin === 'number' ? `${(item as any).margin}%` : '0.00'}
         </TableCell>
       )}
-      {hasDiscount && (
+      {isDiscountVisible && (
         <TableCell className="center-cell" sx={{
           border: 'none',
           fontSize: '0.85rem',
@@ -801,16 +817,18 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
       }}>
         &nbsp;
       </TableCell>
-      <TableCell className="number-cell" sx={{
-        border: 'none',
-        fontSize: '0.7rem',
-        py: 0.3,
-        px: 0.3,
-        borderRight: verticalBorder
-      }}>
-        &nbsp;
-      </TableCell>
-      {hasDp && (
+      {!isPriceHidden && (
+        <TableCell className="number-cell" sx={{
+          border: 'none',
+          fontSize: '0.7rem',
+          py: 0.3,
+          px: 0.3,
+          borderRight: verticalBorder
+        }}>
+          &nbsp;
+        </TableCell>
+      )}
+      {isDpVisible && (
         <TableCell className="center-cell" sx={{
           border: 'none',
           fontSize: '0.7rem',
@@ -821,7 +839,7 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
           &nbsp;
         </TableCell>
       )}
-      {hasDiscount && (
+      {isDiscountVisible && (
         <TableCell className="center-cell" sx={{
           border: 'none',
           fontSize: '0.7rem',
@@ -936,19 +954,21 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
                         }}>
                           UOM
                         </TableCell>
-                        <TableCell className="number-cell" sx={{
-                          border: 'none',
-                          bgcolor: '#f0f0f0',
-                          fontWeight: 'bold',
-                          width: '12%',
-                          fontSize: '0.6rem',
-                          py: 0.3,
-                          px: 0.3,
-                          borderRight: verticalBorder
-                        }}>
-                          Rate (₹)
-                        </TableCell>
-                        {hasDp && (
+                        {!isPriceHidden && (
+                          <TableCell className="number-cell" sx={{
+                            border: 'none',
+                            bgcolor: '#f0f0f0',
+                            fontWeight: 'bold',
+                            width: '12%',
+                            fontSize: '0.6rem',
+                            py: 0.3,
+                            px: 0.3,
+                            borderRight: verticalBorder
+                          }}>
+                            Rate (₹)
+                          </TableCell>
+                        )}
+                        {isDpVisible && (
                           <TableCell className="number-cell" sx={{
                             border: 'none',
                             bgcolor: '#f0f0f0',
@@ -962,7 +982,7 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
                             DP(+)
                           </TableCell>
                         )}
-                        {hasDiscount && (
+                        {isDiscountVisible && (
                           <TableCell className="number-cell" sx={{
                             border: 'none',
                             bgcolor: '#f0f0f0',
@@ -1004,6 +1024,8 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
               {/* ========== BOTTOM SECTION - only on the last page ========== */}
               {isLastPage ? (
                 <Box className="tally-bottom-section" sx={{ mt: 'auto', display: 'flex', flexDirection: 'column', width: '100%', flex: '0 0 auto' }}>
+                  {/* Totals block - hidden when prices are hidden */}
+                  {!isPriceHidden && (
                   <Box sx={{ mb: 0.15, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
                       <Box sx={{ border: '1px solid #000', width: '45%', minWidth: '180px' }}>
@@ -1038,6 +1060,7 @@ export default function ClassicInvoiceTemplate({ invoice, settings, previewMode,
                       </Box>
                     </Box>
                   </Box>
+                  )}
 
                   {/* Declaration */}
                   <Box className="tally-section-border" sx={{

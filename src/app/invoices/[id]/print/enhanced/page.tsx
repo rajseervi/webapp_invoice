@@ -19,7 +19,10 @@ import {
   ArrowBack as ArrowBackIcon,
   Remove as RemoveIcon,
   Add as AddIcon,
-  ContentCopy as ContentCopyIcon
+  ContentCopy as ContentCopyIcon,
+  Visibility as VisibilityIcon,
+  VisibilityOff as VisibilityOffIcon,
+  Percent as PercentIcon
 } from '@mui/icons-material';
 import ClassicInvoiceTemplate from '@/components/invoices/templates/ClassicInvoiceTemplate';
 import { Invoice } from '@/types/invoice_no_gst';
@@ -38,6 +41,12 @@ export default function EnhancedPrintInvoicePage() {
   const [error, setError] = useState<string | null>(null);
   const [copies, setCopies] = useState(defaultCopies);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [hidePrice, setHidePrice] = useState(false);
+  // null = auto (show the discount column only if some item has a discount)
+  const [discountOverride, setDiscountOverride] = useState<boolean | null>(null);
+
+  const invoiceHasDiscount = invoice?.items?.some(item => (item as any).discount > 0) ?? false;
+  const isDiscountVisible = discountOverride ?? invoiceHasDiscount;
 
   useEffect(() => {
     const fetchInvoice = async () => {
@@ -160,7 +169,7 @@ export default function EnhancedPrintInvoicePage() {
         boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
       }}>
         <Container maxWidth="lg" sx={{ py: 2 }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Tooltip title="Back to Invoice Details (Esc)">
                 <IconButton 
@@ -184,7 +193,34 @@ export default function EnhancedPrintInvoicePage() {
               </Box>
             </Box>
 
-            <Stack direction="row" spacing={2} alignItems="center">
+            <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Tooltip title={hidePrice ? 'Show Rate, Amount columns and totals' : 'Hide Rate, Amount columns and totals'}>
+                  <Button
+                    startIcon={hidePrice ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                    onClick={() => setHidePrice(prev => !prev)}
+                    variant={hidePrice ? 'contained' : 'outlined'}
+                    color={hidePrice ? 'warning' : 'primary'}
+                    size="large"
+                    sx={{ textTransform: 'none' }}
+                  >
+                    {hidePrice ? 'Price Hidden' : 'Hide Price'}
+                  </Button>
+                </Tooltip>
+                <Tooltip title={isDiscountVisible ? 'Hide the discount column' : 'Show the discount column'}>
+                  <Button
+                    startIcon={<PercentIcon />}
+                    onClick={() => setDiscountOverride(!isDiscountVisible)}
+                    variant={isDiscountVisible ? 'contained' : 'outlined'}
+                    color={isDiscountVisible ? 'success' : 'primary'}
+                    size="large"
+                    sx={{ textTransform: 'none' }}
+                  >
+                    Discount
+                  </Button>
+                </Tooltip>
+              </Stack>
+
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography variant="body2" fontWeight="medium" color="text.secondary">
                   Copies:
@@ -311,6 +347,8 @@ export default function EnhancedPrintInvoicePage() {
                   copyLabel={copies === 1 ? 'Original for Recipient' : (
                     ['Original for Recipient', 'Duplicate for Supplier', 'Triplicate for Transporter'][idx] ?? `Copy ${idx + 1}`
                   )}
+                  hidePrice={hidePrice}
+                  showDiscountColumn={isDiscountVisible}
                 />
               </Box>
             );
